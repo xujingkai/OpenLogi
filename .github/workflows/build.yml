@@ -74,7 +74,6 @@ on:
         type: string
         required: false
         default: ""
-
 concurrency:
   # PR number keeps the group stable across open/sync/label/close — on a
   # merged close, github.ref becomes the base branch, which would not match
@@ -106,7 +105,7 @@ jobs:
   # the previous one, but this job fails the gate and all build jobs skip.
   should-build:
     name: Should build
-    runs-on: nscloud-ubuntu-24.04-amd64-2x4
+    runs-on: ubuntu-latest
     outputs:
       run: ${{ steps.gate.outputs.run }}
     steps:
@@ -153,11 +152,8 @@ jobs:
     name: macOS DMG (${{ matrix.arch }})
     needs: should-build
     if: ${{ needs.should-build.outputs.run == 'true' }}
-    # Apple Silicon compiles both slices. Building the Intel slice on the arm64
-    # runner is supported by Rust and Xcode; every bundled Mach-O is checked
-    # below before it can ship.
-    # The slim image pre-grants the Finder automation create-dmg needs.
-    runs-on: nscloud-macos-tahoe-slim-arm64-6x14
+    # This fork-only build branch produces the arm64 installer only.
+    runs-on: macos-26
     # Bound a stuck brew/linker/notarize hang so it can't hold a PR build slot
     # for the 6-hour runner default (the signed path also notarizes).
     timeout-minutes: 60
@@ -167,8 +163,6 @@ jobs:
         include:
           - arch: arm64
             target: aarch64-apple-darwin
-          - arch: x86_64
-            target: x86_64-apple-darwin
     permissions:
       contents: read
     # The Apple certificate, notarization credentials and 1Password token are
@@ -177,7 +171,7 @@ jobs:
     # secrets and take no environment, the same split as the windows jobs.
     environment: ${{ inputs.sign && 'release' || '' }}
     env:
-      OPENLOGI_BUNDLE_ASSETS: ${{ vars.OPENLOGI_BUNDLE_ASSETS }}
+      OPENLOGI_BUNDLE_ASSETS: "1"
     steps:
       - uses: actions/checkout@v7
 
@@ -454,7 +448,7 @@ jobs:
   windows:
     name: Windows EXE (${{ matrix.arch }})
     needs: should-build
-    if: ${{ needs.should-build.outputs.run == 'true' }}
+    if: ${{ needs.should-build.outputs.run == 'true' && github.ref != 'refs/heads/pr-2745-macos-build' }}
     # Both arches build on the x86_64 runner — arm64 as an MSVC cross-compile.
     # Native Arm runners are not an option: artifact-signing-action refuses to
     # run on them, while the signing itself is arch-agnostic over the PE file.
@@ -698,7 +692,7 @@ jobs:
     # then fails exactly the leg whose exe never shipped, and the other arch
     # keeps going. Skip when the PR gate is off; `!cancelled()` alone would
     # still run when `windows` was skipped.
-    if: ${{ !cancelled() && needs.should-build.outputs.run == 'true' }}
+    if: ${{ !cancelled() && needs.should-build.outputs.run == 'true' && github.ref != 'refs/heads/pr-2745-macos-build' }}
     # No Rust build here — dotnet tool install + wix build + signing.
     timeout-minutes: 15
     strategy:
@@ -872,7 +866,7 @@ jobs:
   linux-packages:
     name: Linux packages (${{ matrix.arch }})
     needs: should-build
-    if: ${{ needs.should-build.outputs.run == 'true' }}
+    if: ${{ needs.should-build.outputs.run == 'true' && github.ref != 'refs/heads/pr-2745-macos-build' }}
     runs-on: ${{ matrix.runner }}
     # Bound a hang so it can't hold a PR build slot for the 6-hour runner
     # default; a cargo build + nfpm package is well under this.
@@ -1016,7 +1010,7 @@ jobs:
   linux-flatpak:
     name: Linux Flatpak (${{ matrix.arch }})
     needs: should-build
-    if: ${{ needs.should-build.outputs.run == 'true' }}
+    if: ${{ needs.should-build.outputs.run == 'true' && github.ref != 'refs/heads/pr-2745-macos-build' }}
     runs-on: ${{ matrix.runner }}
     # Measured at ~10 minutes cold on ubuntu-latest, so this is a bound on a
     # hang rather than an estimate — sized like linux-packages' 30 above, with
@@ -1165,7 +1159,7 @@ jobs:
     name: Build results
     if: ${{ always() }}
     needs: [should-build, macos, windows, windows-msi, linux-packages, linux-flatpak]
-    runs-on: nscloud-ubuntu-24.04-amd64-2x4
+    runs-on: ubuntu-latest
     outputs:
       macos: ${{ needs.macos.result }}
       windows: ${{ needs.windows.result }}
