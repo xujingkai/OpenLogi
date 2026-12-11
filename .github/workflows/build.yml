@@ -170,8 +170,6 @@ jobs:
     # environment admits tag refs (`v*`) after review. Unsigned runs need no
     # secrets and take no environment, the same split as the windows jobs.
     environment: ${{ inputs.sign && 'release' || '' }}
-    env:
-      OPENLOGI_BUNDLE_ASSETS: "1"
     steps:
       - uses: actions/checkout@v7
 
